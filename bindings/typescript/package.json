@@ -1,0 +1,56 @@
+{
+    "name": "regexp-sar",
+    "version": "0.1.0-beta.1",
+    "description": "Match multiple patterns with synchronous callbacks in Node.js and browsers using WebAssembly",
+    "license": "MIT",
+    "author": "Noam Nisanov",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/nmnsnv/regexp_sar.git",
+        "directory": "bindings/typescript"
+    },
+    "type": "module",
+    "main": "./dist/index.cjs",
+    "module": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+        ".": {
+            "import": {
+                "types": "./dist/index.d.ts",
+                "default": "./dist/index.js"
+            },
+            "require": {
+                "types": "./dist/index.d.cts",
+                "default": "./dist/index.cjs"
+            }
+        }
+    },
+    "files": [
+        "dist/index.js",
+        "dist/index.cjs",
+        "dist/index.d.ts",
+        "dist/index.d.cts",
+        "dist/LICENSE.txt",
+        "THIRD_PARTY_NOTICES.txt"
+    ],
+    "scripts": {
+        "build": "tsc -p tsconfig.build.json && node src/build.ts",
+        "prepack": "npm run build",
+        "lint": "eslint --config src/eslint.config.ts . --max-warnings 0",
+        "typecheck": "tsc --noEmit",
+        "test": "npm run build && node --test src/index.test.ts src/package.test.ts src/eslint.config.test.ts",
+        "test:browser": "node --test src/browser.test.ts",
+        "check": "npm test && npm run typecheck && npm run lint && npm run test:browser"
+    },
+    "devDependencies": {
+        "@eslint/js": "^10.0.0",
+        "@stylistic/eslint-plugin": "^5.10.0",
+        "@types/node": "^24.10.0",
+        "esbuild": "^0.28.0",
+        "eslint": "^10.14.0",
+        "jiti": "^2.6.0",
+        "playwright": "1.64.1",
+        "typescript": "~5.9.3",
+        "typescript-eslint": "^8.72.0"
+    }
+}

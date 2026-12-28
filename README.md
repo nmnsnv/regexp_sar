@@ -1,7 +1,12 @@
 
 # SAR - Simple Api for Regexp
 
-Regexp SAR - a python module for multi match event handling regular expression engine
+SAR matches multiple patterns and invokes callbacks as it scans text. It has Python and TypeScript bindings.
+
+The [TypeScript and WebAssembly package](https://github.com/nmnsnv/regexp_sar/tree/master/bindings/typescript)
+runs in Node.js and browsers. See [npm releases](https://github.com/nmnsnv/regexp_sar/blob/master/docs/typescript-releases.md)
+for the independent release process.
+The instructions below cover the Python package.
 
 ## Description
 

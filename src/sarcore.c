@@ -35,12 +35,12 @@ static void sar_initNode(sarNode_t *node, sar_nodeInstruction_t *nodeInstruction
 static void sar_freeNode(sarNode_t *node);
 
 static void sar_initNodeInstruction(sar_nodeInstruction_t *nodeInstruction,
-                                    int isNeg, sar_nodeSuffix_e suffix, sar_nodeType_e type, char charVal);
+                                    int isNeg, sar_nodeSuffix_e suffix, sar_nodeType_e type, sar_char_t charVal);
 static void sar_freeNodeInstruction(sar_nodeInstruction_t *nodeInstruction);
 
 static void sar_initNodeComplexInstruction(sar_nodeComplexInstruction_t *nodeInstruction,
                                            int isNeg, sar_nodeComplexSuffix_e suffix,
-                                           sar_nodeType_e type, char charVal);
+                                           sar_nodeType_e type, sar_char_t charVal);
 static void sar_freeNodeComplexInstruction(sar_nodeComplexInstruction_t *complexNodeInstruction);
 
 static void sar_initMatchCallbackStruct(sar_matchCallbackStruct_t *callbackStruct,
@@ -49,15 +49,16 @@ static void sar_initMatchCallbackStruct(sar_matchCallbackStruct_t *callbackStruc
                                         void *args);
 static void sar_freeMatchCallbackStruct(sar_matchCallbackStruct_t *callbacStruct);
 
-static sar_linkedListNode_t *sar_buildComplexNodeInstructions(char *regexpStr, int len);
+static sar_linkedListNode_t *sar_buildComplexNodeInstructions(sar_char_t *regexpStr, int len);
 
-static int sar_buildCurNodeInstruction(sar_nodeComplexInstruction_t *nodeInstruction, char *regexpStr,
+static int sar_buildCurNodeInstruction(sar_nodeComplexInstruction_t *nodeInstruction, sar_char_t *regexpStr,
                                        int pos, int len, int expectSuffix, int expectPrefix);
-static void sar_setBackslashChar(sar_nodeComplexInstruction_t *nodeInstruction, char charVal);
-static void sar_setCharSuffix(sar_nodeComplexInstruction_t *nodeInstruction, char charVal);
-static int sar_isCharSuffix(char charVal);
+static void sar_setBackslashChar(sar_nodeComplexInstruction_t *nodeInstruction, sar_char_t charVal);
+static void sar_setCharSuffix(sar_nodeComplexInstruction_t *nodeInstruction, sar_char_t charVal);
+static int sar_isCharSuffix(sar_char_t charVal);
 
-static void sar_matchAtInternal(sar_linkedListPool_t *pool, sarObject_t *sarObject, char *matchStr, int at, int len);
+static void sar_matchAtInternal(sar_linkedListPool_t *pool, sarObject_t *sarObject,
+                                sar_char_t *matchStr, int at, int len);
 
 static void sar_appendCallback(sarNode_t *node, sar_matchCallbackStruct_t *callbackStruct);
 static void sar_insertNode(sarNode_t *intoNode, sarNode_t *node, int isNegNode, int isPlusNode);
@@ -67,15 +68,16 @@ static void sar_buildPathRecursive(sarNode_t *node, sar_linkedListNode_t *nodeIn
                                    sar_matchCallbackStruct_t *callbackStruct);
 static int sar_getNextActiveNodes(sar_linkedListPool_t *pool,
                                   sarNode_t *curNode,
-                                  char curChar,
+                                  sar_char_t curChar,
                                   sar_linkedListNode_t *newActiveNodesHead,
                                   sar_linkedListNode_t **lastNodePtr,
                                   int *isInLoop,
                                   int isInNegNodes);
-static int sar_findCharNode(sarNode_t *node, char charVal, sarNode_t **resultNode);
+static int sar_findCharNode(sarNode_t *node, sar_char_t charVal, sarNode_t **resultNode);
 static void sar_insertCharNode(sarNode_t *intoNode, sarNode_t *node);
-static sar_linkedListNode_t *sar_findNegCharNode(sar_linkedListPool_t *pool, sarNode_t *node, char charVal, sar_linkedListNode_t **lastNodePtr);
-static int sar_isNodeActivated(sarNode_t *node, char c);
+static sar_linkedListNode_t *sar_findNegCharNode(sar_linkedListPool_t *pool, sarNode_t *node,
+                                                 sar_char_t charVal, sar_linkedListNode_t **lastNodePtr);
+static int sar_isNodeActivated(sarNode_t *node, sar_char_t c);
 
 static sar_linkedListNode_t *sar_convertConvertComplexInstructions(sar_linkedListNode_t *complexInstructions);
 static sar_linkedListNode_t *sar_cloneAllRegexpsInstructions(sar_linkedListNode_t *originalRegexpsList);
@@ -98,6 +100,16 @@ static void sar_debug_printNodeInstruction(sar_nodeInstruction_t *inst);
 static void sar_debug_printRegexp(sar_linkedListNode_t *regexpInstructions);
 static void sar_debug_printAllRegexps(sar_linkedListNode_t *instructions);
 #endif
+
+// ctype accepts only unsigned bytes or EOF. SAR's character classes are ASCII in Wasm.
+static int sar_classChar(sar_char_t value)
+{
+#ifdef SAR_UTF16
+    return value < 128 ? value : EOF;
+#else
+    return (unsigned char)value;
+#endif
+}
 
 static void sar_initNode(sarNode_t *node, sar_nodeInstruction_t *nodeInstruction)
 {
@@ -173,7 +185,6 @@ static void sar_freeNode(sarNode_t *node)
     sar_linkedListNode_t *curCallbackNode = node->callbackList->next;
     while (curCallbackNode != NULL)
     {
-        sar_freeMatchCallbackStruct(curCallbackNode->val);
         sar_linkedListNode_t *nextCallback = curCallbackNode->next;
 
         // free struct
@@ -181,7 +192,9 @@ static void sar_freeNode(sarNode_t *node)
         curCallback->pointedCount--;
         if (curCallback->pointedCount == 0)
         {
-            free(curCallbackNode->val);
+            // All paths expanded from one pattern share one callback reference.
+            sar_freeMatchCallbackStruct(curCallback);
+            free(curCallback);
         }
 
         free(curCallbackNode);
@@ -212,7 +225,7 @@ void sar_initObject(sarObject_t *obj)
 // general methods:
 
 void sar_buildPath(sarObject_t *sarObject,
-                   char *regexpStr,
+                   sar_char_t *regexpStr,
                    int len,
                    sar_matchCallback callback,
                    sar_freeCallbackArgs freeCallback,
@@ -235,6 +248,12 @@ void sar_buildPath(sarObject_t *sarObject,
         sar_linkedListNode_t *curRegexpInstructions = curInstructionNode->val;
         sar_buildPathRecursive(sarObject->rootNode, curRegexpInstructions, callbackStruct);
         curInstructionNode = curInstructionNode->next;
+    }
+
+    if (callbackStruct->pointedCount == 0)
+    {
+        sar_freeMatchCallbackStruct(callbackStruct);
+        free(callbackStruct);
     }
 
     // free complex instructions
@@ -276,7 +295,7 @@ void sar_stopMatch(sarObject_t *sarObject)
     sarObject->inMatch = 0;
 }
 
-void sar_matchFrom(sarObject_t *sarObject, char *matchStr, int from, int len)
+void sar_matchFrom(sarObject_t *sarObject, sar_char_t *matchStr, int from, int len)
 {
     sar_linkedListPool_t pool;
     sar_initLinkedListPool(&pool);
@@ -310,7 +329,7 @@ void sar_matchFrom(sarObject_t *sarObject, char *matchStr, int from, int len)
     sarObject->inMatch = 0;
 }
 
-void sar_matchAt(sarObject_t *sarObject, char *matchStr, int at, int len)
+void sar_matchAt(sarObject_t *sarObject, sar_char_t *matchStr, int at, int len)
 {
     sar_linkedListPool_t pool;
     sar_initLinkedListPool(&pool);
@@ -322,7 +341,8 @@ void sar_matchAt(sarObject_t *sarObject, char *matchStr, int at, int len)
 
 // static methods:
 
-static void sar_matchAtInternal(sar_linkedListPool_t *pool, sarObject_t *sarObject, char *matchStr, int at, int len)
+static void sar_matchAtInternal(sar_linkedListPool_t *pool, sarObject_t *sarObject,
+                                sar_char_t *matchStr, int at, int len)
 {
     unsigned int matchKey = sar_genMatchingKey(sarObject);
     // sar_linkedListNode_t *activeNodes = malloc(sizeof(sar_linkedListNode_t));
@@ -401,7 +421,7 @@ static void sar_matchAtInternal(sar_linkedListPool_t *pool, sarObject_t *sarObje
 
 static int sar_getNextActiveNodes(sar_linkedListPool_t *pool,
                                   sarNode_t *curNode,
-                                  char curChar,
+                                  sar_char_t curChar,
                                   sar_linkedListNode_t *newActiveNodesHead,
                                   sar_linkedListNode_t **lastNodePtr,
                                   int *isInLoop,
@@ -430,7 +450,7 @@ static int sar_getNextActiveNodes(sar_linkedListPool_t *pool,
     }
     if (curNode->alphaNode != NULL)
     {
-        int isCharAlpha = isalpha(curChar) > 0;
+        int isCharAlpha = isalpha(sar_classChar(curChar)) > 0;
         if (isCharAlpha != isInNegNodes)
         {
             // curPtr->next = malloc(sizeof(sar_linkedListNode_t));
@@ -442,7 +462,7 @@ static int sar_getNextActiveNodes(sar_linkedListPool_t *pool,
     }
     if (curNode->alphaNumNodes != NULL)
     {
-        int isCharAlNum = isalnum(curChar) > 0;
+        int isCharAlNum = isalnum(sar_classChar(curChar)) > 0;
         if (isCharAlNum != isInNegNodes)
         {
             // curPtr->next = malloc(sizeof(sar_linkedListNode_t));
@@ -455,7 +475,7 @@ static int sar_getNextActiveNodes(sar_linkedListPool_t *pool,
     if (curNode->spaceNodes != NULL)
     {
         // we do the following to normalize bigger than 0 val to 1
-        int isCharSpace = isspace(curChar) > 0;
+        int isCharSpace = isspace(sar_classChar(curChar)) > 0;
         if (isCharSpace != isInNegNodes)
         {
             // curPtr->next = malloc(sizeof(sar_linkedListNode_t));
@@ -468,7 +488,7 @@ static int sar_getNextActiveNodes(sar_linkedListPool_t *pool,
     if (curNode->digitNode != NULL)
     {
         // we do the following to normalize bigger than 0 val to 1
-        int isCharDigit = isdigit(curChar) > 0;
+        int isCharDigit = isdigit(sar_classChar(curChar)) > 0;
         if (isCharDigit != isInNegNodes)
         {
             // curPtr->next = malloc(sizeof(sar_linkedListNode_t));
@@ -537,7 +557,7 @@ static int sar_getNextActiveNodes(sar_linkedListPool_t *pool,
 // node instruction:
 
 static void sar_initNodeInstruction(sar_nodeInstruction_t *nodeInstruction,
-                                    int isNeg, sar_nodeSuffix_e suffix, sar_nodeType_e type, char charVal)
+                                    int isNeg, sar_nodeSuffix_e suffix, sar_nodeType_e type, sar_char_t charVal)
 {
     nodeInstruction->isNeg = isNeg;
     nodeInstruction->suffix = suffix;
@@ -546,7 +566,8 @@ static void sar_initNodeInstruction(sar_nodeInstruction_t *nodeInstruction,
 }
 
 static void sar_initNodeComplexInstruction(sar_nodeComplexInstruction_t *nodeInstruction,
-                                           int isNeg, sar_nodeComplexSuffix_e suffix, sar_nodeType_e type, char charVal)
+                                           int isNeg, sar_nodeComplexSuffix_e suffix,
+                                           sar_nodeType_e type, sar_char_t charVal)
 {
     nodeInstruction->isNeg = isNeg;
     nodeInstruction->suffix = suffix;
@@ -780,7 +801,6 @@ static sar_linkedListNode_t *sar_cloneAllRegexpsInstructions(sar_linkedListNode_
 
     sar_linkedListNode_t *lastNewListNode = listHead;
     sar_linkedListNode_t *curRegexpNode = originalRegexpsList;
-    int i = 0;
     while (1)
     {
         sar_linkedListNode_t *curRegexpInsts = curRegexpNode->val;
@@ -826,13 +846,12 @@ static sar_linkedListNode_t *sar_cloneAllRegexpsInstructions(sar_linkedListNode_
         lastNewListNode->next->val = NULL;
         lastNewListNode->next->next = NULL;
         lastNewListNode = lastNewListNode->next;
-        i++;
     }
 
     return listHead;
 }
 
-static sar_linkedListNode_t *sar_buildComplexNodeInstructions(char *regexpStr, int len)
+static sar_linkedListNode_t *sar_buildComplexNodeInstructions(sar_char_t *regexpStr, int len)
 {
     int curStrPos = 0;
     sar_linkedListNode_t head;
@@ -848,6 +867,7 @@ static sar_linkedListNode_t *sar_buildComplexNodeInstructions(char *regexpStr, i
         if (curStrPos == -1)
         {
             sar_freeNodeComplexInstruction(curInstruction);
+            free(curInstruction);
             break;
         }
 
@@ -861,14 +881,14 @@ static sar_linkedListNode_t *sar_buildComplexNodeInstructions(char *regexpStr, i
     return head.next;
 }
 
-static int sar_buildCurNodeInstruction(sar_nodeComplexInstruction_t *nodeInstruction, char *regexpStr,
+static int sar_buildCurNodeInstruction(sar_nodeComplexInstruction_t *nodeInstruction, sar_char_t *regexpStr,
                                        int pos, int len, int expectSuffix, int expectPrefix)
 {
     if (pos == len)
     {
         return pos;
     }
-    char curChar = regexpStr[pos];
+    sar_char_t curChar = regexpStr[pos];
 
     if (expectSuffix)
     {
@@ -879,7 +899,7 @@ static int sar_buildCurNodeInstruction(sar_nodeComplexInstruction_t *nodeInstruc
         }
         else
         {
-            nodeInstruction->suffix = SAR_NODE_SUFFIX_NONE;
+            nodeInstruction->suffix = SAR_NODE_COMPLEX_SUFFIX_NONE;
         }
         return pos;
     }
@@ -891,7 +911,7 @@ static int sar_buildCurNodeInstruction(sar_nodeComplexInstruction_t *nodeInstruc
             return -1;
         }
 
-        char nextChar = regexpStr[pos + 1];
+        sar_char_t nextChar = regexpStr[pos + 1];
         if (nextChar == '^')
         {
             nodeInstruction->isNeg = !nodeInstruction->isNeg;
@@ -916,7 +936,7 @@ static int sar_buildCurNodeInstruction(sar_nodeComplexInstruction_t *nodeInstruc
     return sar_buildCurNodeInstruction(nodeInstruction, regexpStr, pos + 1, len, 1, 0);
 }
 
-static void sar_setBackslashChar(sar_nodeComplexInstruction_t *nodeInstruction, char charVal)
+static void sar_setBackslashChar(sar_nodeComplexInstruction_t *nodeInstruction, sar_char_t charVal)
 {
     if (charVal == 'w')
     {
@@ -941,7 +961,7 @@ static void sar_setBackslashChar(sar_nodeComplexInstruction_t *nodeInstruction, 
     }
 }
 
-static void sar_setCharSuffix(sar_nodeComplexInstruction_t *nodeInstruction, char charVal)
+static void sar_setCharSuffix(sar_nodeComplexInstruction_t *nodeInstruction, sar_char_t charVal)
 {
     sar_nodeComplexSuffix_e chosenSuffix = SAR_NODE_COMPLEX_SUFFIX_NONE;
     if (charVal == '+')
@@ -964,19 +984,9 @@ static void sar_setCharSuffix(sar_nodeComplexInstruction_t *nodeInstruction, cha
     nodeInstruction->suffix = chosenSuffix;
 }
 
-static int sar_isCharSuffix(char charVal)
+static int sar_isCharSuffix(sar_char_t charVal)
 {
-    char *suffixChars = "+*?";
-    char *curChar = suffixChars;
-    while (*curChar != '\0')
-    {
-        if (charVal == *curChar)
-        {
-            return 1;
-        }
-        curChar++;
-    }
-    return 0;
+    return charVal == '+' || charVal == '*' || charVal == '?';
 }
 
 static void sar_buildPathRecursive(sarNode_t *node, sar_linkedListNode_t *nodeInstructionList,
@@ -1097,70 +1107,33 @@ static void sar_insertNode(sarNode_t *intoNode, sarNode_t *node, int isNegNode, 
 
 static void sar_insertCharNode(sarNode_t *intoNode, sarNode_t *node)
 {
-    char insertCharVal = node->nodeInstruction->charVal;
-    if (intoNode->charNodes == NULL)
+    int index = intoNode->charNodesSize;
+    intoNode->charNodes = realloc(intoNode->charNodes, (index + 1) * sizeof(*intoNode->charNodes));
+    intoNode->charVals = realloc(intoNode->charVals, (index + 1) * sizeof(*intoNode->charVals));
+
+    // Keep the parallel arrays sorted without reading the new, uninitialized slot.
+    sar_char_t value = node->nodeInstruction->charVal;
+    while (index > 0 && intoNode->charVals[index - 1] > value)
     {
-        intoNode->charNodes = malloc(sizeof(sarNode_t *));
-        intoNode->charNodes[0] = node;
-        intoNode->charVals = malloc(sizeof(char));
-        intoNode->charVals[0] = insertCharVal;
-        intoNode->charNodesSize = 1;
+        intoNode->charNodes[index] = intoNode->charNodes[index - 1];
+        intoNode->charVals[index] = intoNode->charVals[index - 1];
+        index--;
     }
-    else
-    {
-        intoNode->charNodes = realloc(intoNode->charNodes, (intoNode->charNodesSize + 1) * sizeof(sarNode_t *));
-        intoNode->charVals = realloc(intoNode->charVals, (intoNode->charNodesSize + 1) * sizeof(char));
-        intoNode->charVals[intoNode->charNodesSize] = (char)0x00;
-        // TODO: use binary search. not critical
-        int inShiftMode = 0;
-        sarNode_t *toShiftNode;
-        char toShiftVal;
-        intoNode->charNodesSize++;
-
-        int i;
-        for (i = 0; i < intoNode->charNodesSize; i++)
-        {
-            char curCharVal = intoNode->charVals[i];
-            if (!inShiftMode)
-            {
-                if (insertCharVal <= curCharVal)
-                {
-                    inShiftMode = 1;
-
-                    toShiftNode = intoNode->charNodes[i];
-                    toShiftVal = intoNode->charVals[i];
-
-                    intoNode->charNodes[i] = node;
-                    intoNode->charVals[i] = insertCharVal;
-                }
-            }
-            else
-            {
-                sarNode_t *nextShiftNode = intoNode->charNodes[i];
-                int nextShiftVal = intoNode->charVals[i];
-                intoNode->charNodes[i] = toShiftNode;
-                intoNode->charVals[i] = toShiftVal;
-                toShiftNode = nextShiftNode;
-                toShiftVal = nextShiftVal;
-            }
-        }
-        if (!inShiftMode)
-        {
-            // it is largest val, insert to last node
-            intoNode->charNodes[intoNode->charNodesSize - 1] = node;
-            intoNode->charVals[intoNode->charNodesSize - 1] = insertCharVal;
-        }
-    }
+    intoNode->charNodes[index] = node;
+    intoNode->charVals[index] = value;
+    intoNode->charNodesSize++;
 }
 
 static int sar_findNode(sar_nodeInstruction_t *nodeInstruction, sarNode_t *node, sarNode_t **resultNode)
 {
     int retval = 0;
     *resultNode = NULL;
-    // TODO: check if we need to get the 'node->negativeNode != NULL' into inner if condition
-    //       as done with next cond running on SAR_NODE_SUFFIX_PLUS
-    if (nodeInstruction->isNeg && node->negativeNode != NULL)
+    if (nodeInstruction->isNeg)
     {
+        if (node->negativeNode == NULL)
+        {
+            return 0;
+        }
         sar_nodeInstruction_t nonNegInst = *nodeInstruction;
         nonNegInst.isNeg = 0;
         retval = sar_findNode(&nonNegInst, node->negativeNode, resultNode);
@@ -1207,7 +1180,7 @@ static int sar_findNode(sar_nodeInstruction_t *nodeInstruction, sarNode_t *node,
     return retval;
 }
 
-static int sar_findCharNode(sarNode_t *node, char charVal, sarNode_t **resultNode)
+static int sar_findCharNode(sarNode_t *node, sar_char_t charVal, sarNode_t **resultNode)
 {
     *resultNode = NULL;
     int retval = 0;
@@ -1219,12 +1192,12 @@ static int sar_findCharNode(sarNode_t *node, char charVal, sarNode_t **resultNod
 
     int low = 0;
     int high = node->charNodesSize - 1;
-    char *allChars = node->charVals;
+    sar_char_t *allChars = node->charVals;
 
     while (low <= high)
     {
         int mid = (low + high) / 2;
-        char curVal = allChars[mid];
+        sar_char_t curVal = allChars[mid];
         if (curVal < charVal)
         {
             low = mid + 1;
@@ -1243,7 +1216,8 @@ static int sar_findCharNode(sarNode_t *node, char charVal, sarNode_t **resultNod
     return retval;
 }
 
-static sar_linkedListNode_t *sar_findNegCharNode(sar_linkedListPool_t *pool, sarNode_t *node, char charVal, sar_linkedListNode_t **lastNodePtr)
+static sar_linkedListNode_t *sar_findNegCharNode(sar_linkedListPool_t *pool, sarNode_t *node,
+                                                 sar_char_t charVal, sar_linkedListNode_t **lastNodePtr)
 {
     *lastNodePtr = NULL;
 
@@ -1280,26 +1254,26 @@ static unsigned int sar_genMatchingKey(sarObject_t *sarObject)
     return sarObject->matchKeyCount++;
 }
 
-static int sar_isNodeActivated(sarNode_t *node, char c)
+static int sar_isNodeActivated(sarNode_t *node, sar_char_t c)
 {
     sar_nodeInstruction_t *inst = node->nodeInstruction;
     int isActive = 0;
 
     if (inst->type == SAR_NODE_TYPE_ALPHA)
     {
-        isActive = isalpha(c) > 0;
+        isActive = isalpha(sar_classChar(c)) > 0;
     }
     else if (inst->type == SAR_NODE_TYPE_ALPHA_NUMERIC)
     {
-        isActive = isalnum(c) > 0;
+        isActive = isalnum(sar_classChar(c)) > 0;
     }
     else if (inst->type == SAR_NODE_TYPE_SPACE)
     {
-        isActive = isspace(c) > 0;
+        isActive = isspace(sar_classChar(c)) > 0;
     }
     else if (inst->type == SAR_NODE_TYPE_DIGIT)
     {
-        isActive = isdigit(c) > 0;
+        isActive = isdigit(sar_classChar(c)) > 0;
     }
     else if (inst->type == SAR_NODE_TYPE_DOT)
     {
@@ -1335,14 +1309,10 @@ static void sar_freeLinkedListPool(sar_linkedListPool_t *pool)
     }
 }
 
-int mallocCount = 0;
-int poolSize = 0;
 static sar_linkedListNode_t *sar_getLinkedListNode(sar_linkedListPool_t *pool)
 {
     if (pool->head.next == NULL)
     {
-        mallocCount++;
-        poolSize++;
         sar_linkedListNode_t *newNode = malloc(sizeof(sar_linkedListNode_t));
         if (newNode == NULL)
         {
@@ -1354,7 +1324,6 @@ static sar_linkedListNode_t *sar_getLinkedListNode(sar_linkedListPool_t *pool)
         pool->head.next = newNode;
     }
 
-    poolSize--;
     sar_linkedListNode_t *returnNode = pool->head.next;
     pool->head.next = returnNode->next;
 
@@ -1365,7 +1334,6 @@ static sar_linkedListNode_t *sar_getLinkedListNode(sar_linkedListPool_t *pool)
 
 static void sar_returnLinkedListPool(sar_linkedListPool_t *pool, sar_linkedListNode_t *node)
 {
-    poolSize++;
     node->next = pool->head.next;
     pool->head.next = node;
 }

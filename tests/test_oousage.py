@@ -384,3 +384,17 @@ def test22():
     sar.add_regexp("\\d", sar_digit_callback)
     sar.match("aa bb2cc dd")
     validate(5, anchorPos.val)
+
+
+def test_expanded_patterns_share_one_callback_reference():
+    import sys
+
+    def callback(start, end):
+        pass
+
+    for pattern in ('abc', 'ab?c', 'ab*c', 'ab?c?d', ''):
+        before = sys.getrefcount(callback)
+        sar = RegexpSar()
+        sar.add_regexp(pattern, callback)
+        del sar
+        assert sys.getrefcount(callback) == before, pattern

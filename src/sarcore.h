@@ -1,6 +1,14 @@
 #ifndef REGEXP_SAR_H
 #define REGEXP_SAR_H
 
+// Match JavaScript string indices directly in the WebAssembly build.
+#ifdef SAR_UTF16
+#include <stdint.h>
+typedef uint16_t sar_char_t;
+#else
+typedef char sar_char_t;
+#endif
+
 typedef void (*sar_matchCallback)(int from, int to, void *args);
 typedef void (*sar_freeCallbackArgs)(void *args);
 
@@ -33,7 +41,7 @@ typedef struct
     int isNeg;
     sar_nodeSuffix_e suffix;
     sar_nodeType_e type;
-    char charVal;
+    sar_char_t charVal;
 } sar_nodeInstruction_t;
 
 typedef struct
@@ -41,7 +49,7 @@ typedef struct
     int isNeg;
     sar_nodeComplexSuffix_e suffix;
     sar_nodeType_e type;
-    char charVal;
+    sar_char_t charVal;
 } sar_nodeComplexInstruction_t;
 
 typedef struct sar_linkedListNode_t
@@ -65,7 +73,7 @@ typedef struct sarNode_t
     struct sarNode_t *plusNode;
 
     struct sarNode_t **charNodes;
-    char *charVals;
+    sar_char_t *charVals;
 
     int charNodesSize;
     sar_linkedListNode_t *callbackList;
@@ -89,14 +97,14 @@ void sar_freeObject(sarObject_t *sarObject);
 void sar_initObject(sarObject_t *obj);
 
 void sar_buildPath(sarObject_t *sarObject,
-                   char *regexpStr,
+                   sar_char_t *regexpStr,
                    int len,
                    sar_matchCallback callback,
                    sar_freeCallbackArgs freeCallback,
                    void *callbackArgs);
 
-void sar_matchAt(sarObject_t *sarObject, char *matchStr, int at, int len);
-void sar_matchFrom(sarObject_t *sarObject, char *matchStr, int from, int len);
+void sar_matchAt(sarObject_t *sarObject, sar_char_t *matchStr, int at, int len);
+void sar_matchFrom(sarObject_t *sarObject, sar_char_t *matchStr, int from, int len);
 
 void sar_stopMatch(sarObject_t *sarObject);
 void sar_continueFrom(sarObject_t *sarObject, int from);
