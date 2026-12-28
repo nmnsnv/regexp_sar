@@ -31,20 +31,16 @@ across Linux, Windows and macOS.
    For a subsequent beta, `npm version --no-git-tag-version prerelease` in `bindings/typescript`
    updates both files. Review and merge those changes before dispatching the release.
 2. Open [Release TypeScript to npm](https://github.com/nmnsnv/regexp_sar/actions/workflows/typescript-release.yml).
-   Click **Run workflow**, select **master**, and leave the macOS exception unchecked for a normal release.
+   Select **master** in the **Run workflow** menu and start the release.
 3. The workflow selects the latest **TypeScript and WebAssembly** CI run for that exact commit on `master`.
-   It accepts only runs started by a branch push or manual CI dispatch in this repository. If no run or
-   unexpired archive exists, run [CI](https://github.com/nmnsnv/regexp_sar/actions/workflows/typescript-ci.yml)
+   That run must have completed successfully. Only branch pushes and manual CI runs in this repository
+   qualify. If the run or archive is missing or expired, run
+   [CI](https://github.com/nmnsnv/regexp_sar/actions/workflows/typescript-ci.yml)
    on `master` first. A release never falls back to an older commit.
 4. Check the linked CI run and artifact ID in the release summary. Select **Review deployments**,
    choose **npm** and click **Approve and deploy**. GitHub publishes the selected archive without rebuilding
    or creating a Git tag. The version in the archive determines the npm channel. Prereleases use `next`
    and stable versions use `latest`.
-
-If GitHub has no macOS runners available, the optional checkbox applies only to that dispatch.
-The build and all six Linux and Windows installation jobs must have succeeded. Only queued or cancelled
-macOS jobs with no assigned runner and no executed steps qualify. A failed test or cancelled workflow
-blocks the release. The checkbox leaves CI and future releases unchanged.
 
 ## Existing tag trigger
 

@@ -2,11 +2,6 @@ name: Release TypeScript to npm
 
 on:
   workflow_dispatch:
-    inputs:
-      allow_unassigned_macos:
-        description: For this run only, allow macOS jobs that never acquired a runner
-        type: boolean
-        default: false
   push:
     tags: ['typescript/v*']
 
@@ -39,7 +34,6 @@ jobs:
         id: select
         env:
           GH_TOKEN: ${{ github.token }}
-          ALLOW_UNASSIGNED_MACOS: ${{ inputs.allow_unassigned_macos }}
         run: bash bindings/typescript/src/select-release.sh
 
   publish:
