@@ -1,22 +1,56 @@
 name: Release TypeScript to npm
 
 on:
+  workflow_dispatch:
+    inputs:
+      allow_unassigned_macos:
+        description: For this run only, allow macOS jobs that never acquired a runner
+        type: boolean
+        default: false
   push:
     tags: ['typescript/v*']
+
+concurrency:
+  group: regexp-sar-npm
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
   verify:
+    if: github.event_name == 'push'
     uses: ./.github/workflows/typescript-ci.yml
 
+  from_ci:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run_id: ${{ steps.select.outputs.run_id }}
+      artifact_id: ${{ steps.select.outputs.artifact_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select the tested npm archive for this commit
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALLOW_UNASSIGNED_MACOS: ${{ inputs.allow_unassigned_macos }}
+        run: bash bindings/typescript/src/select-release.sh
+
   publish:
-    needs: verify
+    needs: [verify, from_ci]
+    # Exactly one of the two verification paths runs for a given event.
+    if: ${{ !cancelled() && (needs.verify.result == 'success' || needs.from_ci.result == 'success') }}
     runs-on: ubuntu-latest
     environment: npm
     permissions:
       contents: read
+      actions: read
       id-token: write
     steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -26,9 +60,19 @@ jobs:
           registry-url: https://registry.npmjs.org
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: regexp-sar-npm
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.from_ci.outputs.run_id || github.run_id }}
+          artifact-ids: ${{ needs.from_ci.outputs.artifact_id }}
+          name: ${{ github.event_name == 'push' && 'regexp-sar-npm' || '' }}
       - name: Publish the tested archive with npm trusted publishing
+        shell: bash
         run: |
+          archives=(./*.tgz)
+          if [[ ${#archives[@]} != 1 || ! -f "${archives[0]}" ]]; then
+            echo "::error::Expected one npm archive from CI"
+            exit 1
+          fi
+          version=$(tar -xOf "${archives[0]}" package/package.json | jq -er 'select(.name == "regexp-sar") | .version')
           channel=latest
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then channel=next; fi
-          npm publish ./*.tgz --access public --tag "$channel" --ignore-scripts
+          if [[ "$version" == *-* ]]; then channel=next; fi
+          npm publish "${archives[0]}" --access public --tag "$channel" --ignore-scripts
